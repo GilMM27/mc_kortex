@@ -53,7 +53,10 @@ void *global_thread_init(
     std::condition_variable kinova_init_cv;
     bool kinovas_init_ready = false;
     for (auto &robot : robots) {
-      if (robot.mb().nrDof() == 0) {
+      const auto & config = controller.controller().config();
+      if (robot.mb().nrDof() == 0 ||
+          (config.has("robots") && config("robots").has(robot.name()) &&
+           config("robots")(robot.name())("passive", false))) {
         continue;
       }
       // The "default" section applies to every robot, a section named after
