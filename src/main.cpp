@@ -127,7 +127,7 @@ int main(int argc, char *argv[]) {
 
   // ==================== Run control loop ==================== //
   if (!vm["init-only"].as<bool>())
-    mc_kortex::run(data);
+    return mc_kortex::run(data) ? 0 : 1;
 
   return 0;
 }

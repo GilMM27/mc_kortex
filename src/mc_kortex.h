@@ -16,6 +16,6 @@ struct ControlLoopData : public ControlLoopDataBase {
 void *global_thread_init(
     mc_control::MCGlobalController::GlobalConfiguration &gconfig);
 
-void run(void *data);
+bool run(void *data);
 
 } // namespace mc_kortex
