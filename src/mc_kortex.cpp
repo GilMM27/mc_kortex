@@ -2,7 +2,14 @@
 
 #include "KortexConfig.h"
 
+#include <csignal>
+
 namespace mc_kortex {
+namespace {
+volatile std::sig_atomic_t stop_requested = 0;
+
+void requestStop(int) { stop_requested = 1; }
+} // namespace
 
 void *global_thread_init(
     mc_control::MCGlobalController::GlobalConfiguration &gconfig) {
@@ -104,7 +111,11 @@ void *global_thread_init(
   return loop_data;
 }
 
-void run(void *data) {
+bool run(void *data) {
+  bool success = true;
+  stop_requested = 0;
+  const auto previous_sigint = std::signal(SIGINT, requestStop);
+  const auto previous_sigterm = std::signal(SIGTERM, requestStop);
   mc_rtc::log::info("[mc_kortex] Starting control loop");
   auto control_data = static_cast<mc_kortex::ControlLoopData *>(data);
   auto controller_ptr = control_data->controller;
@@ -176,7 +187,7 @@ void run(void *data) {
     for (auto &kinova : kinovas) {
       kinova->startControl(controller);
     }
-    while (controller.running) {
+    while (controller.running && !stop_requested) {
       // A tick that ran more than half a period late skips the ticks it
       // overlapped, rather than sending the next commands in a burst to catch
       // up: commands never leave less than half a period apart
@@ -203,6 +214,10 @@ void run(void *data) {
       for (auto &kinova : kinovas) {
         kinova->receiveFeedback(deadline, controller.running);
       }
+      if (!controller.running) {
+        success = false;
+        break;
+      }
       int64_t t_received = now_us();
       timing.wait = t_received - t_sent;
       timing.wait_overshoot = t_received - deadline;
@@ -228,8 +243,10 @@ void run(void *data) {
 
       for (auto &kinova : kinovas) {
         kinova->updateControl(controller);
-        kinova->buildCommand(controller.robots().robot(kinova->getName()),
-                             controller.running);
+        if (!kinova->buildCommand(controller.robots().robot(kinova->getName()),
+                                  controller.running)) {
+          success = false;
+        }
       }
       int64_t t_built = now_us();
       timing.build = t_built - t_controller;
@@ -239,6 +256,7 @@ void run(void *data) {
       last = now;
     }
   } catch (std::exception &ex) {
+    success = false;
     mc_rtc::log::error("[mc_kortex] Control loop error: {}", ex.what());
   }
 
@@ -258,6 +276,9 @@ void run(void *data) {
   delete control_data->kinovas;
   delete controller_ptr;
   delete control_data;
+  std::signal(SIGINT, previous_sigint);
+  std::signal(SIGTERM, previous_sigterm);
+  return success;
 }
 
 } // namespace mc_kortex
